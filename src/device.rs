@@ -508,8 +508,23 @@ impl Device {
 
     /// Sets button's image to blank, changes must be flushed with [Device::flush] before
     /// they will appear on the device!
+    ///
+    /// Buttons that are already blank are skipped, unless clearing all buttons (0xff).
     pub async fn clear_button_image(&self, key: u8) -> Result<(), MirajazzError> {
         self.initialize().await?;
+
+        let mut images = self.image_cache.lock().await;
+
+        let needs_clear = key == 0xff
+            || images
+                .get(&key)
+                .map_or(false, |state| state.displayed.is_some());
+
+        // Pending images on an already-clear button are just abandoned
+        if !needs_clear {
+            images.remove(&key);
+            return Ok(());
+        }
 
         let mut buf = vec![
             0x00,
@@ -529,7 +544,6 @@ impl Device {
 
         self.write_extended_data(&mut buf).await?;
 
-        let mut images = self.image_cache.lock().await;
         if key == 0xff {
             images.clear();
         } else {
