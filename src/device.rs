@@ -176,6 +176,15 @@ impl DeviceWatcher {
     }
 }
 
+/// Image state tracked for a button
+#[derive(Default)]
+struct ButtonImageState {
+    /// Image last sent to the device for this button
+    displayed: Option<Vec<u8>>,
+    /// Image queued for the next flush for this button
+    pending: Option<Vec<u8>>,
+}
+
 /// Interface for a device
 pub struct Device {
     /// Vendor ID of the device
@@ -202,8 +211,8 @@ pub struct Device {
     reader: Arc<Mutex<DeviceReader>>,
     /// Device writer
     writer: Arc<Mutex<DeviceWriter>>,
-    /// Temporarily cache the image before sending it to the device
-    image_cache: Mutex<HashMap<u8, Vec<u8>>>,
+    /// Images currently displayed on and queued for each button
+    image_cache: Mutex<HashMap<u8, ButtonImageState>>,
     /// Device needs to be initialized
     initialized: AtomicBool,
     /// Last used brightness value
@@ -481,11 +490,18 @@ impl Device {
 
     /// Writes image data to device, changes must be flushed with [Device::flush] before
     /// they will appear on the device!
+    ///
+    /// Images unchanged from what is already displayed or pending on the button are ignored.
     pub async fn write_image(&self, key: u8, image_data: &[u8]) -> Result<(), MirajazzError> {
-        self.image_cache
-            .lock()
-            .await
-            .insert(key, image_data.to_vec());
+        let mut images = self.image_cache.lock().await;
+        let state = images.entry(key).or_default();
+
+        if state.displayed.as_deref() == Some(image_data) {
+            // Cancel any pending update: the button already shows this image
+            state.pending = None;
+        } else if state.pending.as_deref() != Some(image_data) {
+            state.pending = Some(image_data.to_vec());
+        }
 
         Ok(())
     }
@@ -513,7 +529,12 @@ impl Device {
 
         self.write_extended_data(&mut buf).await?;
 
-        self.image_cache.lock().await.remove(&key);
+        let mut images = self.image_cache.lock().await;
+        if key == 0xff {
+            images.clear();
+        } else {
+            images.remove(&key);
+        }
 
         Ok(())
     }
@@ -531,8 +552,6 @@ impl Device {
 
             self.write_extended_data(&mut buf).await?;
         }
-
-        self.image_cache.lock().await.clear();
 
         Ok(())
     }
@@ -594,20 +613,31 @@ impl Device {
 
     /// Flushes written images, updating displays
     pub async fn flush(&self) -> Result<(), MirajazzError> {
-        let mut cache = self.image_cache.lock().await;
+        let mut images = self.image_cache.lock().await;
 
         self.initialize().await?;
 
-        if cache.is_empty() {
+        let pending_images: Vec<(u8, Vec<u8>)> = images
+            .iter_mut()
+            .filter_map(|(key, state)| state.pending.take().map(|data| (*key, data)))
+            .collect();
+
+        if pending_images.is_empty() {
             return Ok(());
         }
 
-        for (key, image_data) in cache.drain() {
-            self.send_image(key, &image_data).await?;
+        for (key, image_data) in &pending_images {
+            self.send_image(*key, image_data).await?;
         }
 
         let mut buf = vec![0x00, 0x43, 0x52, 0x54, 0x00, 0x00, 0x53, 0x54, 0x50];
         self.write_extended_data(&mut buf).await?;
+
+        for (key, image_data) in pending_images {
+            if let Some(state) = images.get_mut(&key) {
+                state.displayed = Some(image_data);
+            }
+        }
 
         Ok(())
     }
