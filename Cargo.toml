@@ -14,12 +14,12 @@ pre-release-hook = ["git", "cliff", "-o", "CHANGELOG.md", "--tag", "{{version}}"
 
 [dependencies]
 async-hid = { version = "0.5.3", default-features = false, features = ["tokio", "win32"] }
-image = { version = "0.25.6", default-features = false, features = ["bmp", "jpeg"] }
-futures-lite = "2.6.0"
-tokio = { version = "1.45.1", features = ["rt", "rt-multi-thread", "sync", "time"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg"] }
+futures-lite = "2.7.0"
+tokio = { version = "1.54.2", features = ["rt", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
-tokio = { version = "1.45.1", features = ["full"] }
+tokio = { version = "1.54.2", features = ["full"] }
 
 [[example]]
 name = "akp03r"
