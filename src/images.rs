@@ -1,10 +1,29 @@
+use std::hash::{Hash, Hasher};
+
 use image::codecs::bmp::BmpEncoder;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{ColorType, DynamicImage, GenericImageView, ImageError};
+use rustc_hash::FxHasher;
 
+use crate::cache::IMAGE_CONVERSION_CACHE;
 use crate::error::MirajazzError;
 use crate::types::{ImageFormat, ImageMirroring, ImageMode, ImageRotation};
+
+fn image_conversion_cache_key(image: &DynamicImage, image_format: &ImageFormat) -> u64 {
+    let mut hasher = FxHasher::default();
+    let (width, height) = image.dimensions();
+
+    // Dimensions and color type are part of the key because the same pixel
+    // buffer or byte length can represent differently-sized images.
+    width.hash(&mut hasher);
+    height.hash(&mut hasher);
+    image.color().hash(&mut hasher);
+    image_format.hash(&mut hasher);
+    hasher.write(image.as_bytes());
+
+    hasher.finish()
+}
 
 fn convert_image_with_format_impl(
     image_format: ImageFormat,
@@ -51,12 +70,39 @@ fn convert_image_with_format_impl(
     }
 }
 
+fn convert_image_with_format_cached(
+    image_format: ImageFormat,
+    image: DynamicImage,
+) -> Result<Vec<u8>, ImageError> {
+    let key = image_conversion_cache_key(&image, &image_format);
+
+    if let Some(cached) = IMAGE_CONVERSION_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(key)
+    {
+        return Ok(cached);
+    }
+
+    let converted = convert_image_with_format_impl(image_format, image)?;
+
+    IMAGE_CONVERSION_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(key, converted.clone());
+
+    Ok(converted)
+}
+
 /// Converts image into image data depending on provided image format
+///
+/// Conversion results are cached by image contents, dimensions, color type and
+/// requested format, so converting the same image multiple times is cheap.
 pub async fn convert_image_with_format(
     image_format: ImageFormat,
     image: DynamicImage,
 ) -> Result<Vec<u8>, ImageError> {
-    tokio::task::block_in_place(move || convert_image_with_format_impl(image_format, image))
+    tokio::task::block_in_place(move || convert_image_with_format_cached(image_format, image))
 }
 
 /// Rect to be used when trying to send image to lcd screen

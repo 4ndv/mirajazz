@@ -1,3 +1,4 @@
+mod cache;
 pub mod device;
 pub mod error;
 pub mod images;

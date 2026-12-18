@@ -17,6 +17,7 @@ async-hid = { version = "0.5.3", default-features = false, features = ["tokio", 
 image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg"] }
 futures-lite = "2.7.0"
 tokio = { version = "1.54.2", features = ["rt", "rt-multi-thread", "sync", "time"] }
+rustc-hash = "2.1.3"
 
 [dev-dependencies]
 tokio = { version = "1.54.2", features = ["full"] }
