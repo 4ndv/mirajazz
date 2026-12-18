@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.18.0] - 2026-12-18
+
+### 🚀 Features
+
+- *(device)* Implement a cache for converted images
+- *(device)* Don't update button if it's already set to that image
+- *(device)* Avoid clearing already clear buttons
+
 ## [0.17.0] - 2026-12-18
 
 ### 🐛 Bug Fixes
