@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.17.0] - 2026-12-18
+
+### 🐛 Bug Fixes
+
+- *(device)* Don't panic on transient query failure in DeviceWatcher::watch
+
+### 💼 Other
+
+- *(deps)* Bump all the deps
+
 ## [0.16.3] - 2026-10-24
 
 ### 🚀 Features
