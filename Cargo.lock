@@ -211,6 +211,7 @@ dependencies = [
  "image",
  "rustc-hash",
  "tokio",
+ "windows",
 ]
 
 [[package]]

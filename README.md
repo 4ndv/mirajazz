@@ -80,7 +80,6 @@ Default: true if protocol_version > 2
 ## Current limitations
 
 - Depends on tokio for wrapping synchronous image manipulation tasks
-- No way to read firmware version due to async-hid not supporting feature reports for now
 - "Old" devices have several issues with their serial number:
   - The serial number is same for all the devices: `355499441494`
   - On Windows the serial number changes each time device is reconnected

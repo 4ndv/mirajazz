@@ -330,12 +330,116 @@ impl Device {
         ))
     }
 
-    // TRACK: https://github.com/4ndv/mirajazz/issues/10
+    // Cannot be implemented using async-hid for now, so implement manually
     #[cfg(target_os = "windows")]
     pub async fn read_firmware_version_from_raw_device(
         dev: &HidDevice,
     ) -> Result<Option<String>, MirajazzError> {
-        Ok(None)
+        use std::ffi::c_void;
+
+        use async_hid::HidError;
+        use windows::{
+            core::PCWSTR,
+            Win32::{
+                Devices::HumanInterfaceDevice::{
+                    HidD_FreePreparsedData, HidD_GetPreparsedData, HidP_GetCaps, HIDP_CAPS,
+                    HIDP_STATUS_SUCCESS, PHIDP_PREPARSED_DATA,
+                },
+                Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE},
+                Storage::FileSystem::{
+                    CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+                },
+                System::IO::DeviceIoControl,
+            },
+        };
+
+        const IOCTL_HID_GET_INPUT_REPORT: u32 = 0x000B01A2;
+        const INPUT_REPORT_BUFFER_SIZE: usize = 513;
+        const REPORT_ID: u8 = 0x00;
+
+        struct Handle(HANDLE);
+
+        impl Drop for Handle {
+            fn drop(&mut self) {
+                unsafe {
+                    let _ = CloseHandle(self.0);
+                }
+            }
+        }
+
+        let DeviceId::UncPath(path) = &dev.id else {
+            return Err(HidError::message("Unsupported device id").into());
+        };
+        let path = PCWSTR::from_raw(path.as_ptr());
+
+        let open = |desired_access: u32| unsafe {
+            CreateFileW(
+                path,
+                desired_access,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                Default::default(),
+                None,
+            )
+        };
+
+        // Devices that are exclusively claimed by the system might only allow
+        // a zero-access handle.
+        let handle = open((GENERIC_READ | GENERIC_WRITE).0)
+            .or_else(|_| open(0))
+            .map_err(HidError::from)?;
+        let handle = Handle(handle);
+
+        let input_report_length = unsafe {
+            let mut preparsed_data = PHIDP_PREPARSED_DATA::default();
+            if !HidD_GetPreparsedData(handle.0, &mut preparsed_data) {
+                return Err(HidError::from(windows::core::Error::from_win32()).into());
+            }
+
+            let mut caps = HIDP_CAPS::default();
+            let status = HidP_GetCaps(preparsed_data, &mut caps);
+            let _ = HidD_FreePreparsedData(preparsed_data);
+
+            if status != HIDP_STATUS_SUCCESS {
+                return Err(HidError::message("HidP_GetCaps failed").into());
+            }
+
+            caps.InputReportByteLength as usize
+        };
+
+        let buffer_size = if input_report_length > 0 {
+            input_report_length
+        } else {
+            INPUT_REPORT_BUFFER_SIZE
+        };
+        let mut buffer = vec![0u8; buffer_size];
+        buffer[0] = REPORT_ID;
+
+        let mut bytes_returned = 0u32;
+        unsafe {
+            DeviceIoControl(
+                handle.0,
+                IOCTL_HID_GET_INPUT_REPORT,
+                Some(buffer.as_ptr() as *const c_void),
+                buffer.len() as u32,
+                Some(buffer.as_mut_ptr() as *mut c_void),
+                buffer.len() as u32,
+                Some(&mut bytes_returned),
+                None,
+            )
+            .map_err(HidError::from)?;
+        }
+
+        let bytes_returned = (bytes_returned as usize).min(buffer.len());
+        let firmware_version = buffer[..bytes_returned]
+            .split(|&byte| byte == 0)
+            .find(|part| !part.is_empty() && part.iter().any(|byte| *byte >= 0x20))
+            .unwrap_or_default();
+
+        Ok(Some(
+            String::from_utf8_lossy(firmware_version).to_string(),
+        ))
     }
 }
 
