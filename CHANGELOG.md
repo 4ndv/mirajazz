@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.19.0] - 2026-12-26
+
+### 🚀 Features
+
+- *(device)* Read firmware version on windows
+
 ## [0.18.0] - 2026-12-18
 
 ### 🚀 Features
